@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#111111" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Talk Timer</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; background: #0b0b0b; color: #f2f2f2; }
+    .card { background: #161616; border: 1px solid #2a2a2a; border-radius: 14px; padding: 16px; max-width: 520px; margin: 0 auto; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+    button { border: 0; border-radius: 12px; padding: 12px 14px; font-size: 16px; background: #2a2a2a; color: #fff; }
+    button.primary { background: #2f6fed; }
+    button.danger { background: #d63b3b; }
+    button:disabled { opacity: .5; }
+    .time { font-size: 44px; font-variant-numeric: tabular-nums; letter-spacing: 1px; margin: 10px 0 0; }
+    .sub { color: #bdbdbd; margin-top: 6px; font-size: 14px; }
+    .pill { display:inline-block; padding: 6px 10px; border-radius: 999px; background: #222; border: 1px solid #333; font-size: 13px; color: #ddd; }
+    .grid { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+    input[type="number"] { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #333; background: #101010; color: #fff; font-size: 16px; }
+    label { font-size: 12px; color: #bdbdbd; display:block; margin-bottom:6px; }
+    .footer { margin-top: 12px; color: #9b9b9b; font-size: 12px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Talk Timer（経過読み上げ）</h1>
+
+    <div class="row">
+      <span class="pill" id="statusPill">待機</span>
+      <span class="pill">開始前: 5秒カウント</span>
+      <span class="pill">終了前: 10秒カウント</span>
+      <span class="pill">読み上げ: 30秒ごと「30秒経過」</span>
+    </div>
+
+    <div class="time" id="display">10:00</div>
+    <div class="sub" id="subDisplay">10分 / 7分プリセット</div>
+
+    <div class="row">
+      <button id="preset10" class="primary">10分</button>
+      <button id="preset7">7分</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label>カスタム（分）</label>
+        <input id="customMin" type="number" min="1" max="999" value="10" />
+      </div>
+      <div>
+        <label>カスタム（秒）</label>
+        <input id="customSec" type="number" min="0" max="59" value="0" />
+      </div>
+    </div>
+
+    <div class="row">
+      <button id="applyCustom">カスタムを適用</button>
+    </div>
+
+    <div class="row">
+      <button id="start" class="primary">開始</button>
+      <button id="pause">一時停止</button>
+      <button id="reset" class="danger">リセット</button>
+    </div>
+
+    <div class="footer">
+      ※ iPhoneで音声が出ない場合：マナーモード/音量/サイレントを確認。<br />
+      ※ 音声は「開始」押下のユーザー操作で有効化されます（Webの仕様）。<br />
+      ※ ホーム画面に追加するとアプリっぽく使えます。
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
