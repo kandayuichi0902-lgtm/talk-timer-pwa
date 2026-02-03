@@ -1,9 +1,9 @@
 // ====== 設定 ======
 const PRESET_SECONDS = { 10: 10 * 60, 7: 7 * 60 };
 
-const START_COUNTDOWN = 5;          // 開始前 5秒
-const END_COUNTDOWN = 10;           // 終了前 10秒
-const INTERVAL = 30;                // 30秒ごとに読み上げ
+const START_COUNTDOWN = 5;
+const END_COUNTDOWN = 10;
+const INTERVAL = 30;
 
 // ====== 状態 ======
 let targetSeconds = PRESET_SECONDS[10];
@@ -16,8 +16,9 @@ let startTimeMs = null;
 let pauseStartedMs = null;
 let pausedTotalMs = 0;
 
-let nextSpeakAt = null;          // 次の読み上げタイミング（経過秒）
-let lastEndCountSpoken = null;   // 終了前カウント重複防止
+let nextSpeakAt = null;
+let lastEndCountSpoken = null;
+let lastBeepSecond = null;
 
 // ====== DOM ======
 const $ = (id) => document.getElementById(id);
@@ -34,18 +35,15 @@ const customMin = $("customMin");
 const customSec = $("customSec");
 const applyCustom = $("applyCustom");
 
-// ====== 読み上げ ======
+// ====== 音声 ======
 function speak(text) {
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ja-JP";
-  u.rate = 1.0;
-  u.pitch = 1.0;
-  u.volume = 1.0;
   window.speechSynthesis.speak(u);
 }
 
-// ====== ピッ音（Web Audio） ======
+// ====== ピッ音 ======
 let audioCtx = null;
 
 function ensureAudio() {
@@ -53,215 +51,150 @@ function ensureAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AC();
   }
-  if (audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
-  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
 }
 
 function beep() {
   if (!audioCtx) return;
-
   const t = audioCtx.currentTime;
+
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
 
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(880, t);
+  osc.frequency.value = 1100;
 
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.18, t + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+  gain.gain.setValueAtTime(0.5, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
 
   osc.connect(gain);
   gain.connect(audioCtx.destination);
 
   osc.start(t);
-  osc.stop(t + 0.10);
+  osc.stop(t + 0.12);
 }
 
 // ====== 表示 ======
-function fmtMMSS(totalSec) {
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function setStatus(text) {
-  statusPill.textContent = text;
+function fmtMMSS(sec) {
+  return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
 }
 
 function updateUI() {
   display.textContent = fmtMMSS(remainingSeconds);
-  subDisplay.textContent = `設定: ${fmtMMSS(targetSeconds)} / 残り: ${fmtMMSS(remainingSeconds)}`;
-  startBtn.disabled = running && !paused;
-  pauseBtn.disabled = !running;
+  subDisplay.textContent = `設定:${fmtMMSS(targetSeconds)}`;
 }
 
-// ====== タイマー処理 ======
-function nowMs() { return performance.now(); }
+// ====== ロジック ======
+function nowMs(){return performance.now();}
 
-function calcElapsedSeconds() {
-  if (!startTimeMs) return 0;
-  const base = (paused ? pauseStartedMs : nowMs()) - startTimeMs - pausedTotalMs;
-  return Math.max(0, Math.floor(base / 1000));
+function elapsedSec(){
+  if(!startTimeMs) return 0;
+  const base=(paused?pauseStartedMs:nowMs())-startTimeMs-pausedTotalMs;
+  return Math.floor(base/1000);
 }
 
-function setTarget(seconds) {
-  if (running && !paused) return;
-  targetSeconds = Math.max(1, seconds);
-  remainingSeconds = targetSeconds;
-  nextSpeakAt = null;
-  lastEndCountSpoken = null;
+function setTarget(s){
+  targetSeconds=s;
+  remainingSeconds=s;
+  nextSpeakAt=null;
+  lastBeepSecond=null;
   updateUI();
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+function wait(ms){return new Promise(r=>setTimeout(r,ms));}
 
-function formatElapsedPhrase(elapsedSec) {
-  // 30秒 → "30秒経過"
-  // 60秒 → "1分経過"
-  // 90秒 → "1分30秒経過"
-  const m = Math.floor(elapsedSec / 60);
-  const s = elapsedSec % 60;
-
-  if (m === 0) return `${s}秒経過`;
-  if (s === 0) return `${m}分経過`;
+function phrase(sec){
+  const m=Math.floor(sec/60), s=sec%60;
+  if(m===0) return `${s}秒経過`;
+  if(s===0) return `${m}分経過`;
   return `${m}分${s}秒経過`;
 }
 
-async function startSequence() {
-  setStatus("開始カウント中");
-  for (let i = START_COUNTDOWN; i >= 1; i--) {
+async function startSeq(){
+  statusPill.textContent="開始カウント";
+  for(let i=START_COUNTDOWN;i>=1;i--){
     beep();
     speak(String(i));
     await wait(1000);
   }
-  beep();
-  speak("開始");
+  speak("計測開始");
 }
 
-async function start() {
-  if (running && !paused) return;
-
-  // ユーザー操作のタイミングで音を有効化
+async function start(){
+  if(running&&!paused) return;
   ensureAudio();
 
-  if (!running) {
-    await startSequence();
-
-    running = true;
-    paused = false;
-    startTimeMs = nowMs();
-    pausedTotalMs = 0;
-    pauseStartedMs = null;
-
-    nextSpeakAt = INTERVAL; // 30秒で最初の読み上げ
-    lastEndCountSpoken = null;
-
-    setStatus("実行中");
-  } else if (paused) {
-    paused = false;
-    pausedTotalMs += (nowMs() - pauseStartedMs);
-    pauseStartedMs = null;
-    setStatus("実行中");
+  if(!running){
+    await startSeq();
+    running=true;
+    startTimeMs=nowMs();
+    pausedTotalMs=0;
+    nextSpeakAt=INTERVAL;
+    statusPill.textContent="実行中";
+  } else {
+    paused=false;
+    pausedTotalMs+=nowMs()-pauseStartedMs;
   }
+}
 
+function pause(){
+  if(!running) return;
+  paused=true;
+  pauseStartedMs=nowMs();
+}
+
+function reset(){
+  running=false;
+  paused=false;
+  remainingSeconds=targetSeconds;
+  nextSpeakAt=null;
+  lastBeepSecond=null;
   updateUI();
 }
 
-function pause() {
-  if (!running) return;
-  if (!paused) {
-    paused = true;
-    pauseStartedMs = nowMs();
-    setStatus("一時停止");
-  }
-  updateUI();
-}
+function tick(){
+  if(!running||paused) return;
 
-function reset() {
-  running = false;
-  paused = false;
-  startTimeMs = null;
-  pauseStartedMs = null;
-  pausedTotalMs = 0;
+  const e=elapsedSec();
+  remainingSeconds=Math.max(0,targetSeconds-e);
 
-  remainingSeconds = targetSeconds;
-  nextSpeakAt = null;
-  lastEndCountSpoken = null;
-
-  window.speechSynthesis.cancel();
-  setStatus("待機");
-  updateUI();
-}
-
-function tick() {
-  if (!running) return;
-
-  const elapsed = calcElapsedSeconds();
-  const newRemaining = Math.max(0, targetSeconds - elapsed);
-
-  const prevRemaining = remainingSeconds;
-  remainingSeconds = newRemaining;
-
-  // 30秒ごと：ピッ＋「◯◯経過」
-  if (!paused && nextSpeakAt != null && elapsed >= nextSpeakAt && newRemaining > 0) {
-    // 現在の「区切り」の経過秒を確定（ブレ対策）
-    const mark = Math.floor(elapsed / INTERVAL) * INTERVAL;
-    // 30秒, 60秒, 90秒... の形に揃える
+  // ✅ 毎秒ピッのみ
+  if(e!==lastBeepSecond && e>=1 && remainingSeconds>0){
     beep();
-    speak(formatElapsedPhrase(mark));
-
-    nextSpeakAt = mark + INTERVAL;
+    lastBeepSecond=e;
   }
 
-  // 終了前10秒：毎秒ピッ＋数字読み上げ
-  if (!paused && newRemaining <= END_COUNTDOWN && newRemaining >= 1) {
-    if (prevRemaining !== newRemaining && lastEndCountSpoken !== newRemaining) {
-      beep();
-      speak(String(newRemaining));
-      lastEndCountSpoken = newRemaining;
+  // ✅ 30秒ごと読み上げ（ピッ無し）
+  if(nextSpeakAt && e>=nextSpeakAt && remainingSeconds>0){
+    speak(phrase(nextSpeakAt));
+    nextSpeakAt+=INTERVAL;
+  }
+
+  // 終了前10秒読み上げ（ピッは毎秒ですでに鳴る）
+  if(remainingSeconds<=END_COUNTDOWN && remainingSeconds>=1){
+    if(lastEndCountSpoken!==remainingSeconds){
+      speak(String(remainingSeconds));
+      lastEndCountSpoken=remainingSeconds;
     }
   }
 
-  // 終了：ピッ＋「終了」
-  if (!paused && newRemaining === 0 && prevRemaining !== 0) {
-    beep();
-    speak("終了");
-    running = false;
-    paused = false;
-    setStatus("終了");
+  // 終了
+  if(remainingSeconds===0){
+    const m=Math.floor(targetSeconds/60);
+    speak(`${m}分経過、計測終了`);
+    running=false;
+    statusPill.textContent="終了";
   }
 
   updateUI();
 }
 
 // ====== イベント ======
-preset10.addEventListener("click", () => setTarget(PRESET_SECONDS[10]));
-preset7.addEventListener("click", () => setTarget(PRESET_SECONDS[7]));
+preset10.onclick=()=>setTarget(PRESET_SECONDS[10]);
+preset7.onclick=()=>setTarget(PRESET_SECONDS[7]);
+applyCustom.onclick=()=>setTarget(Number(customMin.value)*60+Number(customSec.value));
+startBtn.onclick=start;
+pauseBtn.onclick=pause;
+resetBtn.onclick=reset;
 
-applyCustom.addEventListener("click", () => {
-  const m = Number(customMin.value || 0);
-  const s = Number(customSec.value || 0);
-  const total = Math.max(1, m * 60 + s);
-  setTarget(total);
-});
-
-startBtn.addEventListener("click", () => start());
-pauseBtn.addEventListener("click", () => pause());
-resetBtn.addEventListener("click", () => reset());
-
-// 初期表示
 setTarget(PRESET_SECONDS[10]);
-setStatus("待機");
-updateUI();
-
-// 画面更新ループ
-setInterval(tick, 120);
-
-// PWA: service worker
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
-}
+setInterval(tick,120);
